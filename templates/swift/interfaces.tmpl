@@ -1,0 +1,158 @@
+{# The code of a package's interfaces (laze spec/interface.md): for each, its Laze.Interface, a protocol
+   for host code, an implementation that calls it, and a client. README.md has the rules. #}
+{% define interfaces() %}
+    {% let a = params.access %}
+    {% for k, x in gen.input.layout.interfaces %}
+        {% let g = gen.input.nodes[int(x.node)] %}
+        {% let n = tname(g.path) %}
+
+    /// The interface `{{ g.path }}`.
+    {{ a }} static var {{ g.path }}Interface: Laze.Interface { Laze.Interface(linked: compiled, index: {{ k }}) }
+
+    /// Host code of the interface `{{ g.path }}`. ``{{ tname(g.path + "Implementation") }}`` makes an implementation of it.{{ more("    ",
+        g.doc) }}
+    {{ a }} protocol {{ n }}: Swift.Sendable {
+        {% for j, m in x.members %}
+        /// The {{ m.kind }} `{{ m.name }}`.{{ more("        ", g.docs[j]) }}{{ outdoc(m) }}
+        func {{ mname(m.name) }}({{ (m.params.map(p,
+            pname(p.name) + ": " + argtype(int(p.type))) + (inline(m) != ""
+                ? ["out: " + rtype(m)]
+                : inmemory(m) != ""
+                ? ["in arena: Laze.Arena"]
+                : [])).join(", ") }}) throws{{ m.type.hasValue() && inline(m) == ""
+                    ? " -> " + rtype(m)
+                    : "" }}
+        {% end %}
+    }
+
+    /// An implementation of the interface `{{ g.path }}` that calls host code. It checks the arguments of
+    /// each call.
+    {{ a }} struct {{ tname(g.path + "Implementation") }}<_Host: {{ n }}>: Laze.Implementation {
+        private let _host: _Host
+
+        {{ a }} init(_ host: _Host) { _host = host }
+
+        {{ a }} var interface: Laze.Interface { {{ g.path }}Interface }
+        {{ a }} var height: Swift.UInt32 { 0 }
+
+        {{ a }} func call(
+            _ member: Swift.UInt32, _ arguments: [Laze.Argument], _ call: Laze.Call
+        ) throws -> Swift.UInt64 {
+            try interface.check(arguments, of: member, work: call.out)
+            switch member {
+        {% for j, m in x.members %}
+            {% let f = "try _host." + mname(m.name) + "(" + hostargs(m) + ")" %}
+            case {{ j }}:
+            {% if !m.type.hasValue() %}
+                {{ f }}
+                return 0
+            {% elif inmemory(m) == "" %}
+                return {{ f }}._bits
+            {% else %}
+                let result = try call._allocate({{ rtype(m) }}.self)
+                {% if inline(m) != "" %}
+                {{ f }}
+                {% else %}
+                result.write({{ f }}, at: 0)
+                {% end %}
+                return 0
+            {% end %}
+        {% end %}
+            default: preconditionFailure("laze: no such member")
+            }
+        }
+    }
+
+    /// Calls an implementation of the interface `{{ g.path }}`.
+    ///
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
+    /// `out` of the call, and is valid until the next call with it.
+    {{ a }} struct {{ tname(g.path + "Client") }}: Swift.Sendable {
+        private let _bound: Laze.Bound
+
+        /// Finds each member of the interface in that of `implementation`, by name, and checks that it is
+        /// the same func.
+        {{ a }} init(_ implementation: any Laze.Implementation) throws(Laze.BindError) {
+            let need = Laze.Need(interface: {{ g.path }}Interface, members: Swift.Array(0..<{{ size(x.members) }}))
+            _bound = try Laze.bind([need], to: [implementation])[0]
+        }
+        {% for j, m in x.members %}
+
+        /// {{ m.kind == "func" ? "Calls" : "Reads" }} the {{ m.kind }} `{{ m.name }}`.{{ more("        ",
+            g.docs[j]) }}
+        {{ a }} func {{ mname(m.name) }}({{ (m.params.map(p,
+            pname(p.name) + ": " + giventype(int(p.type))) + ["_ call: Laze.Call"]).join(", ") }}) throws{{ m.type.hasValue()
+                ? " -> " + rtype(m)
+                : "" }} {
+            call.clear()
+            {% for p in m.params %}
+            {{ argument(int(p.type), pbody(p.name)) }}
+            {% end %}
+            {% let c = "try call._run(_bound, " + string(j) + ")" %}
+            {% if !m.type.hasValue() %}
+            _ = {{ c }}
+            {% elif inmemory(m) != "" %}
+            _ = {{ c }}
+            return call._result.read(0)
+            {% else %}
+            let bits = {{ c }}
+                {% if endkind(int(m.type.value())) in ["bool", "char", "enum"] %}
+            try _declared({{ m.type.value() }}).checkScalar(bits)
+                {% end %}
+            return {{ rtype(m) }}(_bits: bits)
+            {% end %}
+        }
+        {% end %}
+    }
+    {% end %}
+{% end %}
+{# The kind of a node, after its aliases and refinements. #}
+{% define endkind(i: s64) %}{{ string(gen.input.layout.types[i].kind) }}{% end %}
+{# Whether member m's result is in memory, and whether host code writes it through its view. #}
+{% define inmemory(m: layout.member) %}{{ m.type.hasValue()
+    && gen.input.nodes[int(m.type.value())].arg != "scalar"
+    ? "y"
+    : "" }}{% end %}
+{% define inline(m: layout.member) %}{{ m.type.hasValue() && way(int(m.type.value())) == "inline"
+    ? "y"
+    : "" }}{% end %}
+{# The Swift type of member m's result. #}
+{% define rtype(m: layout.member) %}{{ ty(int(m.type.value()),
+    gen.input.nodes[int(m.type.value())].path) }}{% end %}
+{# What the doc of host code's method of member m says of its result. #}
+{% define outdoc(m: layout.member) %}{{ inline(m) != ""
+    ? "\n        ///\n        /// It writes its result to `out`, whose arena holds what it leads to."
+    : inmemory(m) != ""
+    ? "\n        ///\n        /// It allocates its result in `arena`."
+    : "" }}{% end %}
+{# The Swift type of a param of node i. #}
+{% define argtype(i: s64) %}{{ {"sink": "@escaping Laze.Sink", "values": "@escaping Laze.ValueSink",
+    "source": "@escaping Laze.Source"}[?gen.input.nodes[i].arg].orValue(ty(i,
+        gen.input.nodes[i].path)) }}{% end %}
+{# The arguments of host code's method of member m. #}
+{% define hostargs(m: layout.member) %}{% for q, p in m.params %}{{ q > 0 ? ", " : "" }}{{ plabel(p.name) }}: {{ argread(int(p.type),
+    "arguments[" + string(q) + "]") }}{% end %}{{ size(m.params) > 0 && inmemory(m) != "" ? ", " : "" }}{{ inline(m) != ""
+    ? "out: " + rtype(m) + "(result)"
+    : inmemory(m) != ""
+    ? "in: call.out"
+    : "" }}{% end %}
+{# The value that the Laze.Argument a of node i holds. #}
+{% define argread(i: s64, a: string) %}{% let g = gen.input.nodes[i].arg %}{% let w = way(i) %}{{ w == "trusted"
+    ? ty(i, gen.input.nodes[i].path) + "(trusting: " + a + "._text)"
+    : g in ["text", "bytes", "sink", "values", "source"]
+    ? a + "._" + g
+    : a + "._" + (w == "scalar" ? "scalar" : "value") + "()" }}{% end %}
+{# The Swift type of a client's param of node i, which is a String for a string. #}
+{% define giventype(i: s64) %}{{ way(i) == "text" ? "Swift.String" : argtype(i) }}{% end %}
+{# The statement that adds the value v of node i to the arguments of a client's call. #}
+{% define argument(i: s64, v: string) %}{% let g = gen.input.nodes[i].arg %}{% let w = way(i) %}{{ w == "text"
+    ? "try call._append(" + v + ")"
+    : g != "bytes" && w in ["list", "box"]
+    ? "try call._append(" + w + ": " + v + ")"
+    : "call._append(." + (w == "trusted"
+        ? "text(" + v + ".text)"
+        : g in ["text", "bytes", "sink", "values", "source"]
+        ? g + "(" + v + ")"
+        : w == "scalar"
+        ? "scalar(" + v + "._bits)"
+        : "value(" + v + "._view)") + ")" }}{% end %}

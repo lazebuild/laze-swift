@@ -1,0 +1,29 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:pages",
+  "$use": { "store": "example:bookstore", "html": "laze:html" },
+  "links": {
+    "$type": "interface",
+    "$doc": "Where the pages lead.",
+    "book": {
+      "$type": "func",
+      "$doc": "The URL that sells `book`.",
+      "params": { "book": "store.book" },
+      "result": "html.url"
+    }
+  },
+  "pages": {
+    "$type": "interface",
+    "$doc": "The pages of the store.",
+    "book": {
+      "$type": "func",
+      "$doc": "The page of `book`.",
+      "params": {
+        "book": "store.book",
+        "out": { "$type": "sink", "of": "html.html" },
+        "reports": { "$type": "sink", "of": "html.report" }
+      }
+    }
+  },
+  "web": { "$type": "world", "imports": ["links"], "exports": ["pages"] }
+}

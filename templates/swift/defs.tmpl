@@ -1,0 +1,51 @@
+{# Swift types for layout nodes. README.md has the rules. #}
+{#
+   Nodes. Declaration i is node i of gen.input.layout.types, and gen.input.nodes[i] gives its path
+   and names. An alias or a refinement reads as the end of its chain, and an import stub as the
+   import's declaration. Every other node is its own type.
+#}
+{% define pjoin(path: string, name: string) %}{{ path == "" || name.startsWith("[")
+    ? path + name
+    : path + "." + name }}{% end %}
+{% define nd() %}{{ size(gen.input.schema.declarations) }}{% end %}
+{% define isstub(i: s64) %}{{ gen.input.nodes[i].target != "" ? "y" : "" }}{% end %}
+{% define isref(i: s64) %}{{ int(gen.input.nodes[i].end) != i ? "y" : "" }}{% end %}
+{# Whether a node is a type of its own: a record, tuple, variant, result, enum or flags. #}
+{% define isown(i: s64) %}{% let t = gen.input.layout.types[i] %}{{ !has(t.shape.base)
+    && t.kind in ["record", "tuple", "variant", "result", "enum", "flags"]
+    && !gen.input.nodes[i].entry
+    ? "y"
+    : "" }}{% end %}
+{# Its name: the declaration's, or its path's, with "value" if a declaration has that name. #}
+{% define oname(i: s64, path: string) %}{{ tname(i >= int(nd())
+    && path in gen.input.schema.declarations
+    ? path + ".value"
+    : path) }}{% end %}
+{# The integer of a discriminant or of flags of n bytes. #}
+{% define integer(n: u64) %}Swift.UInt{{ n * 8u }}{% end %}
+{# The Swift type of a scalar that is not an enum or flags, or "". #}
+{% define prim(k: string) %}{{ {"bool": "Swift.Bool", "s8": "Swift.Int8", "u8": "Swift.UInt8",
+    "s16": "Swift.Int16", "u16": "Swift.UInt16", "s32": "Swift.Int32", "u32": "Swift.UInt32",
+    "s64": "Swift.Int64", "u64": "Swift.UInt64", "f32": "Swift.Float", "f64": "Swift.Double",
+    "char": "Swift.Unicode.Scalar"}[?k].orValue("") }}{% end %}
+{# The Swift type of node i at path, by its declaration's name if it has one. #}
+{% define ty(i: s64, path: string) %}{% let p = prim(string(gen.input.layout.types[i].kind)) %}{% if isref(i) != "" %}{{ ty(int(gen.input.nodes[i].end), path) }}{% elif p != "" %}{{ p }}{% elif isstub(i) != "" %}{{ linked(gen.input.links[int(gen.input.layout.types[i].shape.base.import.from)]) }}.{{ tname(gen.input.nodes[i].target) }}{% elif i < int(nd()) && gen.input.layout.types[i].kind != "string" %}{{ tname(gen.input.nodes[i].path) }}{% else %}{{ structure(i, path) }}{% end %}{% end %}
+{# The Swift type of the structure of node i, which is not a reference or a scalar. #}
+{% define structure(i: s64, path: string) %}{% let t = gen.input.layout.types[i] %}{% if t.kind == "string" %}Laze.ArenaString{% elif t.kind == "map" %}{% let fs = gen.input.layout.types[int(t.shape.elem.type)].shape.record.fields %}Laze.ArenaMap<{{ ty(int(fs[0].type), path + "[].0") }}, {{ ty(int(fs[1].type), path + "[].1") }}>{% elif t.kind == "list" && t.shape.elem.len > 0u %}Laze.FixedList<{{ t.shape.elem.len }}, {{ ty(int(t.shape.elem.type), path + "[]") }}>{% elif t.kind == "list" %}Laze.ArenaList<{{ ty(int(t.shape.elem.type), path + "[]") }}>{% elif t.kind == "option" %}Laze.Option<{{ ty(int(t.shape.elem.type), path) }}>{% elif t.kind == "box" %}Laze.Box<{{ ty(int(t.shape.elem.type), path) }}>{% else %}{{ oname(i, path) }}{% end %}{% end %}
+{# How a value of node i passes where it is written: "scalar", "text", "trusted", "list" for a list or
+   a map, "box", or "inline" for one that is written through its view. #}
+{% define way(i: s64) %}{% let t = gen.input.layout.types[i] %}{{ prim(string(t.kind)) != ""
+    || t.kind in ["enum", "flags"]
+    ? "scalar"
+    : t.kind == "string"
+    ? "text"
+    : t.kind == "trusted"
+    ? "trusted"
+    : t.kind == "map" || t.kind == "list" && gen.input.nodes[i].len == 0u
+    ? "list"
+    : t.kind == "box"
+    ? "box"
+    : "inline" }}{% end %}
+{# The names that the code declares, a line each: the name, a tab, and what it is of. #}
+{% define line(n: string, what: string) %}{{ n + "\t" + what + "\n" }}{% end %}
+{% define declared() %}{% for i, g in gen.input.nodes %}{% let k = string(gen.input.layout.types[i].kind) %}{% if i < int(nd()) && !(k in ["rule", "world"]) %}{{ line(tname(g.path), (k == "interface" ? "interface " : "type ") + strings.quote(g.path)) }}{% if k == "interface" %}{{ line(tname(g.path + "Client"), "the client of " + strings.quote(g.path)) }}{{ line(tname(g.path + "Implementation"), "the implementation of " + strings.quote(g.path)) }}{% end %}{% elif g.path != "" && isown(i) != "" %}{{ line(oname(i, g.path), "the " + k + " at " + strings.quote(g.path)) }}{% end %}{% end %}{% end %}

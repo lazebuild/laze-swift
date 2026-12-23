@@ -1,0 +1,48 @@
+{# The Swift names of schema names. #}
+{# A name or path in PascalCase: each name capitalized, "[]" as Item, and "_" between two digits. #}
+{% define digit(c: string) %}{{ c >= "0" && c <= "9" ? "y" : "" }}{% end %}
+{% define pascal(s: string) %}{% let ws = s.replace("[]", ".item.").split(".").filter(w,
+    w != "") %}{% for i, w in ws %}{{ i > 0
+    && digit(ws[i - 1].substring(size(ws[i - 1]) - 1)) != ""
+    && digit(w.charAt(0)) != ""
+    ? "_"
+    : "" }}{{ w.charAt(0).upperAscii() + w.substring(1) }}{% end %}{% end %}
+{# The type of a declaration or a path, with "_" after a name that Swift reserves or that the code uses. #}
+{% define tname(s: string) %}{% let n = pascal(s) %}{{ n in ["Any", "Case", "Laze", "Protocol",
+    "Self", "Swift", "Type"]
+    || gen.input.links.exists(m, linked(m).split(".")[0] == n)
+    ? n + "_"
+    : n }}{% end %}
+{# Whether a name is a Swift keyword, which is written in backticks. #}
+{% define iskeyword(s: string) %}{{ s in ["associatedtype", "class", "deinit", "enum",
+    "extension", "fileprivate", "func", "import", "init", "inout", "internal", "let", "operator",
+    "precedencegroup", "private", "protocol", "public", "rethrows", "static", "struct",
+    "subscript", "typealias", "var", "break", "case", "catch", "continue", "default", "defer",
+    "do", "else", "fallthrough", "for", "guard", "if", "in", "repeat", "return", "switch", "throw",
+    "where", "while", "Any", "as", "await", "false", "is", "nil", "self", "super", "throws",
+    "true", "try"]
+    ? "y"
+    : "" }}{% end %}
+{# The member of a field, case or flag: "_" before a tuple's index. #}
+{% define mname(s: string) %}{{ digit(s.charAt(0)) != ""
+    ? "_" + s
+    : iskeyword(s) != ""
+    ? "`" + s + "`"
+    : s }}{% end %}
+{# A param's label, and its name in the body: the label, or with "_" after a keyword and a name that the
+   code uses otherwise. #}
+{% define plabel(s: string) %}{{ s in ["inout", "let", "var"] ? "`" + s + "`" : s }}{% end %}
+{% define pbody(s: string) %}{{ iskeyword(s) != "" || s in ["arena", "bits", "call", "out"] ? s + "_" : s }}{% end %}
+{% define pname(s: string) %}{{ pbody(s) == s ? s : plabel(s) + " " + pbody(s) }}{% end %}
+{# The enum that holds the code of a package: its name in PascalCase, without "-" or a version. #}
+{% define ename(p: string) %}{{ p.split(":")[1].split("@")[0].split("-").map(w,
+    w.charAt(0).upperAscii() + w.substring(1)).join("") }}{% end %}
+{# The enum of a package that this one uses: where -L put it, or beside this one. #}
+{% define linked(m: gen.link) %}{{ m.link != "" ? m.link : ename(m.package) }}{% end %}
+{# A Swift string literal. #}
+{% define literal(s: string) %}"{{ s.replace("\\", "\\\\").replace("\"", "\\\"") }}"{% end %}
+{# s as a doc comment in ind, a line for each of its lines. #}
+{% define doc(ind: string, s: string) %}{{ s.split("\n").map(l,
+    ind + (l == "" ? "///" : "/// " + l)).join("\n") }}{% end %}
+{# The $doc d, if there is one, after a line of a doc comment in ind. #}
+{% define more(ind: string, d: string) %}{{ d == "" ? "" : "\n" + ind + "///\n" + doc(ind, d) }}{% end %}
