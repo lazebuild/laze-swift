@@ -12,7 +12,7 @@ let package = Package(
     ],
     targets: [
         // liblaze, which tools/laze.sh downloads.
-        .binaryTarget(name: "CLaze", path: ".laze/CLaze.artifactbundle"),
+        .binaryTarget(name: "CLaze", url: "https://github.com/lazebuild/laze/releases/download/v0.1.0-rc.1/CLaze.artifactbundle.zip", checksum: "c56f437a2b2e7e8a6d5f2dbfdf5dac8ac67a88050c95caad327b7780bc0ad776"),
         .target(
             name: "Laze", dependencies: ["CLaze"], resources: [.embedInCode("Html.laze")], swiftSettings: settings),
         .executableTarget(
