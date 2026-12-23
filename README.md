@@ -112,8 +112,8 @@ print(reply)  // {"greeting":"Hello, Ada"}
 ```
 
 A user without a name is refused with `value is required` at `/name`. While you build a value, only an
-allocation throws, when its arena is full. `Arena(max: 1 << 20)` holds at most 1 MiB, which bounds what a request
-and its reply can take. An arena serves one task at a time.
+allocation throws, when its arena is full. `Arena(max: 1 << 20)` holds at most 1 MiB, which bounds what a
+request and its reply can take. An arena serves one task at a time.
 
 ## Lists
 
