@@ -86,10 +86,11 @@ struct Refusal: Error, Equatable {
     let message: String
 }
 
+/// `arena` holds the request and its reply. `work` is scratch space for the check and the encoder.
 func greet(_ request: String, rules: Rules, arena: Arena, work: Arena) throws -> String {
     arena.clear()
 
-    // Decode the JSON into an arena.
+    // Decode the JSON into the arena.
     let value = try Value(json: request.utf8.span, as: Hello.userType, in: arena)
     let user = Hello.User(value.view)
 
@@ -112,7 +113,7 @@ print(reply)  // {"greeting":"Hello, Ada"}
 
 A user without a name is refused with `value is required` at `/name`. While you build a value, only an
 allocation throws, when its arena is full. `Arena(max: 1 << 20)` holds at most 1 MiB, which bounds what a request
-can take. An arena serves one task at a time.
+and its reply can take. An arena serves one task at a time.
 
 ## Lists
 
@@ -169,9 +170,10 @@ let set = try TemplateSet(file: file, packages: [Pages.compiled])
 let instance = try set.instantiate(with: [Pages.LinksImplementation(Shop())])
 let pages = try Pages.PagesClient(instance.export(named: "pages")!)
 
+// The page goes to `out`, so the call needs only scratch space.
 try pages.book(
     book: book, out: { page.append(copying: $0) },
-    reports: { print(Html.Report($0)) }, call)
+    reports: { print(Html.Report($0)) }, Call(out: work))
 ```
 
 A set of HTML templates escapes each value for its place in the page, and reports each one that it replaced. A

@@ -6,10 +6,11 @@ struct Refusal: Error, Equatable {
     let message: String
 }
 
+/// `arena` holds the request and its reply. `work` is scratch space for the check and the encoder.
 func greet(_ request: String, rules: Rules, arena: Arena, work: Arena) throws -> String {
     arena.clear()
 
-    // Decode the JSON into an arena.
+    // Decode the JSON into the arena.
     let value = try Value(json: request.utf8.span, as: Hello.userType, in: arena)
     let user = Hello.User(value.view)
 
