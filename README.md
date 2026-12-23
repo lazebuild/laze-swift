@@ -28,7 +28,7 @@ let package = Package(
     name: "App",
     platforms: [.macOS(.v26)],
     dependencies: [
-        .package(url: "https://github.com/lazebuild/laze-swift", .upToNextMinor(from: "0.1.0"))
+        .package(url: "https://github.com/lazebuild/laze-swift", .upToNextMinor(from: "0.1.0-rc.1"))
     ],
     targets: [
         .executableTarget(
@@ -42,10 +42,10 @@ let package = Package(
 Install the `laze` tool, which generates code:
 
 ```sh
-curl -fsSL "https://github.com/lazebuild/laze/releases/latest/download/laze-$(uname -s)-$(uname -m).tar.gz" | tar -xz bin/laze
+curl -fsSL "https://github.com/lazebuild/laze/releases/download/v0.1.0-rc.1/laze-$(uname -s)-$(uname -m).tar.gz" | tar -xz bin/laze
 ```
 
-The tool is now `bin/laze`. With Rust, `cargo install lazebuild-cli` installs it too.
+The tool is now `bin/laze`. With Rust, `cargo install lazebuild-cli@0.1.0-rc.1` installs it too.
 
 Describe your types in `schema.json`:
 
