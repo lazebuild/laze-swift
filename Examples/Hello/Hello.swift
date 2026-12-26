@@ -80,7 +80,7 @@ internal enum Hello {
             case 0:
                 let result = try call._allocate(Reply.self)
                 try _host.greet(who: arguments[0]._value(), out: Reply(result))
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -88,8 +88,8 @@ internal enum Hello {
 
     /// Calls an implementation of the interface `greeter`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct GreeterClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -102,10 +102,9 @@ internal enum Hello {
 
         /// Calls the func `greet`.
         internal func greet(who: User, _ call: Laze.Call) throws -> Reply {
-            call.clear()
             call._append(.value(who._view))
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
     }
 }

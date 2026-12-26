@@ -147,18 +147,8 @@ public struct Export: Implementation, @unchecked Sendable {
     ///
     /// The last are the set's sinks: one of the output, and for a set that writes HTML one of the reports, each a
     /// `laze:html#report`. A render that fails has written a part of its output, which the caller discards. The
-    /// render works in `call.out`, which it empties first.
+    /// render works in the free space of `call.out`.
     public func render(_ member: UInt32, _ arguments: [Argument], _ call: Call) throws(CallError) {
-        call.clear()
-        try run(member, arguments, call)
-    }
-
-    public func call(_ member: UInt32, _ arguments: [Argument], _ call: Call) throws -> UInt64 {
-        try run(member, arguments, call)
-        return 0
-    }
-
-    private func run(_ member: UInt32, _ arguments: [Argument], _ call: Call) throws(CallError) {
         var spent = laze_spent()
         var error = unsafe laze_error()
         let ok = unsafe call.ports.give(arguments) { arguments, count in
@@ -173,6 +163,11 @@ public struct Export: Implementation, @unchecked Sendable {
         if !ok {
             throw CallError(unsafe Failure(&error), refusal: refusal)
         }
+    }
+
+    public func call(_ member: UInt32, _ arguments: [Argument], _ call: Call) throws -> UInt64 {
+        try render(member, arguments, call)
+        return 0
     }
 }
 

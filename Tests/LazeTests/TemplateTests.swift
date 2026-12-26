@@ -217,8 +217,7 @@ private struct Host: Implementation {
         }
         do {
             let value = try answer.value(of: m.type!, in: call.out)
-            #expect(value.view.offset == Arena.reserved)
-            return m.type!.passing == .scalar ? value.bits : 0
+            return m.type!.passing == .scalar ? value.bits : UInt64(value.view.offset)
         } catch let error as JSONError {
             throw CallError.failed("\(error.code) at \"\(error.pointer)\"")
         }

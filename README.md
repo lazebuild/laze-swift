@@ -143,12 +143,18 @@ struct Host: Hello.Greeter {
 }
 
 let client = try Hello.GreeterClient(Hello.GreeterImplementation(Host()))
-let call = Call(out: Arena())  // one for each task, used again
-let reply = try client.greet(who: user, call)
+let call = Call(out: Arena())  // one for each task
+
+for user in users {
+    call.out.clear()
+    print(try client.greet(who: user, call).greeting)
+}
 ```
 
-The result is in the arena of the call, until the next call with it. The caller does not know what runs the
-func. It is host code here, and it may be a template.
+Clear the result arena before each call. A call adds its result to the arena, so earlier results stay until you
+clear it.
+
+The caller does not know what runs the func. It is host code here, and it may be a template.
 
 ## Templates
 

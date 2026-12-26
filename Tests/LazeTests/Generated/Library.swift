@@ -188,7 +188,7 @@ internal enum Library {
             case 0:
                 let result = try call._allocate(Api.Labels.self)
                 try _host.pack(dims: arguments[0]._value(), labels: arguments[1]._value(), out: Api.Labels(result))
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -196,8 +196,8 @@ internal enum Library {
 
     /// Calls an implementation of the interface `packer`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct PackerClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -210,11 +210,10 @@ internal enum Library {
 
         /// Calls the func `pack`.
         internal func pack(dims: Api.Dims, labels: Api.Labels, _ call: Laze.Call) throws -> Api.Labels {
-            call.clear()
             call._append(.value(dims._view))
             call._append(.value(labels._view))
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
     }
 }

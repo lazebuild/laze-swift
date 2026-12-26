@@ -114,10 +114,12 @@ public protocol Implementation: Sendable {
 
     /// Runs `member` of ``interface`` with `arguments`, one for each of its params. A value takes none.
     ///
-    /// The result is a scalar, as ``Argument/scalar(_:)`` holds one, or 0 for a func without a result. A
-    /// result in memory is a value at ``Arena/reserved`` of `call.out`. An error that is not a
-    /// ``CallError`` fails the call with its text. A func stops at the first error of a sink or a
-    /// source and throws it. The caller then discards what the func wrote.
+    /// The result is a scalar, as ``Argument/scalar(_:)`` holds one, or 0 for a func without a result. It
+    /// adds a result in memory to `call.out`, and returns its offset there. An error that is not a
+    /// ``CallError`` fails the call with its text. A func stops at the first error of a sink or a source and
+    /// throws it. The caller then discards what the func wrote.
+    ///
+    /// Callers use ``Call/run(_:_:_:)``, which calls this.
     func call(_ member: UInt32, _ arguments: [Argument], _ call: Call) throws -> UInt64
 }
 
@@ -206,26 +208,26 @@ enum Passing {
     case scalar, text, bytes, value, sink, values, source
 }
 
-/// What one call may use, and what it spent. Keep one for each task and call with it again:
+/// What one call may use, and what it spent. Keep one for each task, and clear its ``out`` before each call:
 ///
 /// ```swift
-/// let call = Call(out: Arena())
+/// call.out.clear()
 /// let book = try catalog.find(title: "Dune", call)
 /// ```
+///
+/// A call adds a result in memory to ``out``, so earlier results stay until you clear it.
 public final class Call {
-    /// The arena of the result. It is empty when a call starts.
+    /// The arena that takes a result in memory.
     public let out: Arena
     /// The limits of each call, or `nil` for ``Limits/untrusted(_:)`` of the size of its arguments. A
     /// template instance stops at them. Host code is not counted.
     public var limits: Limits?
     /// What the call spent, also if it stopped at a limit, which a template instance writes.
     public var spent = Spent()
-    /// The arguments of a generated client, whose buffer its next call uses again.
-    private var arguments: [Argument] = []
-    /// The text of those that are strings.
+    /// The arguments of a generated client's call, whose buffers each call uses.
+    private var given = Given()
+    /// The text of the arguments that are strings.
     private let strings = Arena()
-    /// The arena of each whose pointer was allocated at its end, and the arena's count without it.
-    private var headers: [(arena: Arena, count: UInt32)] = []
     /// What gives the arguments of a render to C.
     let ports = Ports()
 
@@ -234,24 +236,51 @@ public final class Call {
         self.limits = limits
     }
 
-    /// Empties ``out`` and zeroes ``spent``, for the next call. A generated client does so before each.
-    public func clear() {
-        out.clear()
+    /// Calls `member` of `implementation` with `arguments`, as a generated client does. It returns the
+    /// scalar, or the offset in ``out`` of a result in memory. A call that throws adds nothing to ``out``.
+    ///
+    /// During the call, clearing ``out`` traps, and so does truncating it below its count at the start.
+    public func run(_ implementation: any Implementation, _ member: UInt32, _ arguments: [Argument]) throws -> UInt64 {
         spent = Spent()
-        arguments.removeAll(keepingCapacity: true)
-        strings.clear()
+        let count = out.count
+        let outer = out.keep(count)
+        defer { _ = out.keep(outer) }
+        do {
+            return try implementation.call(member, arguments, self)
+        } catch {
+            out.truncate(to: count)
+            throw error
+        }
     }
 
     // MARK: Generated clients
 
+    /// The arguments that a client adds for one call.
+    private struct Given {
+        var arguments: [Argument] = []
+        /// The arena of each whose pointer was allocated at its end, and the arena's count without it.
+        var headers: [(arena: Arena, count: UInt32)] = []
+        /// The count of the arena of strings without the text of these.
+        var text = Arena.reserved
+
+        /// Drops them, with what they allocated.
+        mutating func drop(_ strings: Arena) {
+            while let (arena, count) = headers.popLast() {
+                arena.truncate(to: count)
+            }
+            arguments.removeAll(keepingCapacity: true)
+            strings.truncate(to: text)
+        }
+    }
+
     /// Adds an argument of the call that ``_run(_:_:)`` makes.
-    public func _append(_ argument: Argument) { arguments.append(argument) }
+    public func _append(_ argument: Argument) { given.arguments.append(argument) }
 
     public func _append(_ string: String) throws(TooLargeError) {
         do {
-            arguments.append(.text(try ArenaString(string, in: strings)))
+            given.arguments.append(.text(try ArenaString(string, in: strings)))
         } catch {
-            dropHeaders()
+            given.drop(strings)
             throw error
         }
     }
@@ -272,44 +301,42 @@ public final class Call {
         let read = RawView(arena: arena, offset: header)
         // The field that it was read from may have been set again since.
         if header != 0, read.load(0) == target.offset, count == nil || read.load(4) == count! {
-            arguments.append(.value(read))
+            given.arguments.append(.value(read))
             return
         }
         do {
             let end = arena.count
             let header = RawView(arena: arena, offset: try arena.allocate(size: count == nil ? 4 : 8, alignment: 4))
-            headers.append((arena, end))
+            given.headers.append((arena, end))
             header.store(target.offset, at: 0)
             if let count {
                 header.store(count, at: 4)
             }
-            arguments.append(.value(header))
+            given.arguments.append(.value(header))
         } catch {
-            dropHeaders()
+            given.drop(strings)
             throw error
         }
     }
 
     /// Calls member `i` of an interface with the arguments added.
     public func _run(_ bound: Bound, _ i: Int) throws -> UInt64 {
-        headers.forEach { $0.arena.hold() }
+        // The implementation may call a client with this, which adds arguments of its own.
+        var taken = Given(text: strings.count)
+        swap(&taken, &given)
+        taken.headers.forEach { $0.arena.hold() }
         defer {
-            headers.forEach { $0.arena.release() }
-            dropHeaders()
+            taken.headers.forEach { $0.arena.release() }
+            taken.drop(strings)
+            given = taken
         }
-        return try bound.implementation.call(bound.members[i], arguments, self)
+        return try run(bound.implementation, bound.members[i], taken.arguments)
     }
 
-    private func dropHeaders() {
-        while let (arena, count) = headers.popLast() {
-            arena.truncate(to: count)
-        }
-    }
+    /// The result in memory whose offset ``_run(_:_:)`` returned.
+    public func _result(_ bits: UInt64) -> RawView { RawView(arena: out, offset: UInt32(bits)) }
 
-    /// Where a result in memory is.
-    public var _result: RawView { RawView(arena: out, offset: Arena.reserved) }
-
-    /// Allocates the zero result of a member, which is the first value of ``out``.
+    /// Allocates the zero result of a member in ``out``.
     public func _allocate<T: Storable>(_: T.Type) throws(CallError) -> RawView {
         do {
             return RawView(arena: out, offset: try out.allocate(size: T._size, alignment: T._alignment))

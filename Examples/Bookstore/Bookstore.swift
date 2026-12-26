@@ -213,7 +213,7 @@ internal enum Bookstore {
             case 0:
                 let result = try call._allocate(GetBookResult.self)
                 try _host.getBook(request: arguments[0]._value(), out: GetBookResult(result))
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -221,8 +221,8 @@ internal enum Bookstore {
 
     /// Calls an implementation of the interface `bookstore`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct BookstoreClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -235,10 +235,9 @@ internal enum Bookstore {
 
         /// Calls the func `getBook`.
         internal func getBook(request: GetBookRequest, _ call: Laze.Call) throws -> GetBookResult {
-            call.clear()
             call._append(.value(request._view))
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
     }
 
@@ -275,7 +274,7 @@ internal enum Bookstore {
             case 0:
                 let result = try call._allocate(Laze.Option<Book>.self)
                 try _host.find(path: arguments[0]._text, out: Laze.Option<Book>(result))
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -283,8 +282,8 @@ internal enum Bookstore {
 
     /// Calls an implementation of the interface `shelf`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct ShelfClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -299,10 +298,9 @@ internal enum Bookstore {
         ///
         /// The book with the path `path`, if there is one.
         internal func find(path: Swift.String, _ call: Laze.Call) throws -> Laze.Option<Book> {
-            call.clear()
             try call._append(path)
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
     }
 }

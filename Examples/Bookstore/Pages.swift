@@ -56,7 +56,7 @@ internal enum Pages {
             case 0:
                 let result = try call._allocate(Laze.Html.Url.self)
                 result.write(try _host.book(book: arguments[0]._value(), in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -64,8 +64,8 @@ internal enum Pages {
 
     /// Calls an implementation of the interface `links`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct LinksClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -80,10 +80,9 @@ internal enum Pages {
         ///
         /// The URL that sells `book`.
         internal func book(book: Bookstore.Book, _ call: Laze.Call) throws -> Laze.Html.Url {
-            call.clear()
             call._append(.value(book._view))
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
     }
 
@@ -125,8 +124,8 @@ internal enum Pages {
 
     /// Calls an implementation of the interface `pages`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct PagesClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -141,7 +140,6 @@ internal enum Pages {
         ///
         /// The page of `book`.
         internal func book(book: Bookstore.Book, out out_: @escaping Laze.Sink, reports: @escaping Laze.ValueSink, _ call: Laze.Call) throws {
-            call.clear()
             call._append(.value(book._view))
             call._append(.sink(out_))
             call._append(.values(reports))

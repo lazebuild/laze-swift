@@ -56,11 +56,11 @@ internal enum Pages {
             case 0:
                 let result = try call._allocate(Shop.Site.self)
                 try _host.site(out: Shop.Site(result))
-                return 0
+                return Swift.UInt64(result.offset)
             case 1:
                 let result = try call._allocate(Shop.Tags.self)
                 result.write(try _host.tags(in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -68,8 +68,8 @@ internal enum Pages {
 
     /// Calls an implementation of the interface `data`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct DataClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -82,16 +82,14 @@ internal enum Pages {
 
         /// Reads the value `site`.
         internal func site(_ call: Laze.Call) throws -> Shop.Site {
-            call.clear()
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
 
         /// Reads the value `tags`.
         internal func tags(_ call: Laze.Call) throws -> Shop.Tags {
-            call.clear()
-            _ = try call._run(_bound, 1)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 1)
+            return call._result(bits).read(0)
         }
     }
 
@@ -128,11 +126,11 @@ internal enum Pages {
             case 0:
                 let result = try call._allocate(Laze.ArenaString.self)
                 result.write(try _host.t(key: arguments[0]._text, in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             case 1:
                 let result = try call._allocate(Laze.Html.Html.self)
                 result.write(try _host.label(i: arguments[0]._value(), in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -140,8 +138,8 @@ internal enum Pages {
 
     /// Calls an implementation of the interface `i18n`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct I18nClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -154,18 +152,16 @@ internal enum Pages {
 
         /// Calls the func `t`.
         internal func t(key: Swift.String, _ call: Laze.Call) throws -> Laze.ArenaString {
-            call.clear()
             try call._append(key)
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
 
         /// Calls the func `label`.
         internal func label(i: Shop.Item, _ call: Laze.Call) throws -> Laze.Html.Html {
-            call.clear()
             call._append(.value(i._view))
-            _ = try call._run(_bound, 1)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 1)
+            return call._result(bits).read(0)
         }
     }
 
@@ -203,8 +199,8 @@ internal enum Pages {
 
     /// Calls an implementation of the interface `pages`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct PagesClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -217,7 +213,6 @@ internal enum Pages {
 
         /// Calls the func `order`.
         internal func order(o: Shop.Order, coupon: Swift.String, out out_: @escaping Laze.Sink, reports: @escaping Laze.ValueSink, _ call: Laze.Call) throws {
-            call.clear()
             call._append(.value(o._view))
             try call._append(coupon)
             call._append(.sink(out_))

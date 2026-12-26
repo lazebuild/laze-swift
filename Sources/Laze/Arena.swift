@@ -38,6 +38,8 @@ public final class Arena {
     public private(set) var count: UInt32
     /// How many calls hold the bytes where they are. It is 1 for as long as the bytes are lent.
     @usableFromInline private(set) var holds: UInt32 = 0
+    /// The ``count`` of the values that a call in progress protects, or 0.
+    private var kept: UInt32 = 0
 
     private let max: UInt32
     /// The arena that a builder stages elements for in this one.
@@ -186,17 +188,29 @@ public final class Arena {
         return unsafe try body(bytes.span)
     }
 
+    /// Protects the values below `count` from ``clear()`` and ``truncate(to:)``, or none if it is 0. It returns
+    /// the count that it replaces.
+    func keep(_ count: UInt32) -> UInt32 {
+        defer { kept = count }
+        return kept
+    }
+
     /// Drops every value, and keeps the buffer. Views and handles of the arena are then stale.
+    ///
+    /// - Precondition: The arena is not the ``Call/out`` of a call in progress.
     public func clear() {
+        precondition(kept == 0, "laze: a clear of the arena that a call appends to")
         unsafe laze_arena_clear(changing)
         refresh()
     }
 
-    /// Drops the values from offset `count` on.
+    /// Drops the values from offset `count` on, where `count` is an earlier ``count`` of the arena.
     ///
-    /// - Precondition: `count` is at least ``reserved`` and at most the arena's ``count``.
+    /// - Precondition: `count` is at most the arena's ``count``. In the ``Call/out`` of a call in progress, it is
+    ///   at least the arena's count at the start of the call.
     public func truncate(to count: UInt32) {
-        unsafe laze_arena_truncate(changing, count)
+        precondition(count >= kept, "laze: a truncation below the values that a call keeps")
+        unsafe laze_arena_truncate(changing, Swift.max(count, Arena.reserved))
         refresh()
     }
 

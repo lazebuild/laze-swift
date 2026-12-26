@@ -101,14 +101,19 @@ struct Shop: Catalog.Catalog {
 }
 
 let client = try Catalog.CatalogClient(Catalog.CatalogImplementation(Shop()))
-let call = Call(out: Arena())  // one for each task, used again
+let call = Call(out: Arena())  // one for each task
+
+call.out.clear()
 let book = try client.find(title: "Dune", call)
 ```
 
 A host method returns a scalar. It writes a result that is stored inline to `out`, and allocates any other
-result in `arena`. A client takes a string as a `String`, and any other argument as its type. Its result in
-memory is in the call's `out`, until the next call with it. A `sink` of `u8` is a `Sink`, another `sink` a
-`ValueSink`, and a `source` a `Source`.
+result in `arena`. A client takes a string as a `String`, and any other argument as its type. A `sink` of `u8`
+is a `Sink`, another `sink` a `ValueSink`, and a `source` a `Source`.
+
+Clear the call's `out` before each call. A call adds a result in memory to `out`, so earlier results stay until
+you clear it. An argument can't be in the `out` of its own call, so copy a result to another arena before you
+pass it on.
 
 `Call(out:limits:)` takes the limits of each call, which are those for untrusted values if there are none, and
 `call.spent` is what the last call spent. The error of a call or a check that went past a limit has it as `limit`.

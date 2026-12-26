@@ -54,7 +54,7 @@ extension Value {
             arena.work.clear()
             return try copy(to: arena.work).copy(to: arena)
         }
-        let count = max(arena.count, Arena.reserved)
+        let count = arena.count
         var offset: UInt32 = 0
         var error = unsafe laze_error()
         let ok = unsafe view.memory.reading { bytes in

@@ -53,7 +53,6 @@ private final class HostCall: @unchecked Sendable {
         }
         let limits = unsafe raw.limits?.pointee
         call.limits = limits.map { Limits(steps: $0.steps, bytes: $0.bytes, output: $0.output, depth: $0.depth) }
-        call.spent = Spent()
         unsafe call.out.wrap(raw.out)
         defer {
             arguments.removeAll(keepingCapacity: true)
@@ -64,13 +63,12 @@ private final class HostCall: @unchecked Sendable {
         }
         var status = LAZE_OK
         do {
-            unsafe raw.bits = try implementation.call(member, arguments, call)
+            unsafe raw.bits = try call.run(implementation, member, arguments)
         } catch {
             var message: String?
             (status, message) = Self.status(error)
             if let message {
-                // C reads the message in the arena after the call.
-                call.out.clear()
+                // C reads the message in the arena after the call, and drops it.
                 if let text = try? ArenaString(message, in: call.out) {
                     unsafe raw.message = laze_bytes(ptr: call.out.bytes.ptr + Int(text.offset), len: text.count)
                 } else {

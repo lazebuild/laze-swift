@@ -48,20 +48,23 @@ struct CallTests {
     @Test func clientCallsHostCode() throws {
         let client = try Catalog.CatalogClient(Catalog.CatalogImplementation(Seller()))
         let (call, held) = (Call(out: Arena()), Arena())
-        // A result is in the call's arena: copy it to keep it past the next call.
         let found = try client.find(title: "Dune", call)
-        #expect(found.title == "Dune" && found.price == 9)
         let book = Catalog.Book(try Value(found).copy(to: held).view)
         #expect(try client.price(book: book, call) == 900)
-        #expect(try client.title(book: book, call) == "Dune")
-        let blurb = Html.Html(trusting: try ArenaString("<i>Dune</i>", in: held))
-        #expect(try client.blurb(book: book, out: blurb, call).text == "<i>Dune</i>")
+        let title = try client.title(book: book, call)
+        let html = Html.Html(trusting: try ArenaString("<i>Dune</i>", in: held))
+        let blurb = try client.blurb(book: book, out: html, call)
         #expect(try client.count(format: .paper, shelf: [.new, .sale], inStock: true, call) == 1)
         #expect(try client.count(format: .ebook, shelf: .new, inStock: true, call) == 0)
-        #expect(try Array(client.cover(data: ArenaList([1, 2], in: held), call)) == [1, 2])
+        let cover = try client.cover(data: ArenaList([1, 2], in: held), call)
         try client.restock(call)
-        #expect(try client.name(call) == "Books")
+        let name = try client.name(call)
+        let count = call.out.count
         #expect(throws: Seller.NoSuchBook.self) { try client.find(title: "Emma", call) }
+        #expect(call.out.count == count)
+        // The arena holds the results of all the calls.
+        #expect(found.title == "Dune" && found.price == 9 && title == "Dune" && name == "Books")
+        #expect(blurb.text == "<i>Dune</i>" && Array(cover) == [1, 2])
 
         // The implementation validates a value.
         let bad = Catalog.Book(RawView(arena: Arena(Array(repeating: 0xff, count: 32)), offset: 8))
@@ -70,6 +73,82 @@ struct CallTests {
             Issue.record("\(String(describing: error))")
             return
         }
+    }
+
+    /// An implementation of the catalog whose calls `answer` gives.
+    private static func catalog(_ answer: @escaping @Sendable (UInt32, [Argument], Call) throws -> UInt64) -> any Implementation {
+        Answers(interface: Catalog.catalogInterface, answer: answer)
+    }
+
+    @Test func failedCallLeavesItsArena() throws {
+        struct Failed: Error {}
+        for before in ["", "kept"] {
+            let call = Call(out: Arena())
+            let kept = try ArenaString(before, in: call.out)
+            let bytes = call.out.withBytes { bytes in bytes.indices.map { bytes[$0] } }
+            #expect(throws: Failed.self) {
+                try call.run(Self.catalog { _, _, call in
+                    _ = try ArenaString("added", in: call.out)
+                    throw Failed()
+                }, 0, [])
+            }
+            #expect(kept == before && call.out.withBytes { bytes in bytes.indices.map { bytes[$0] } } == bytes)
+            // An implementation may drop what it adds.
+            _ = try call.run(Self.catalog { _, _, call in
+                let count = call.out.count
+                _ = try ArenaString("added", in: call.out)
+                call.out.truncate(to: count)
+                return 0
+            }, 0, [])
+            #expect(call.out.count == bytes.count)
+            call.out.clear()
+        }
+    }
+
+    @Test func droppingTheValuesOfACallsArenaTraps() async {
+        await #expect(processExitsWith: .failure) {
+            // An error is not a trap.
+            _ = try? CallTests.drop { $0.clear() }
+        }
+        await #expect(processExitsWith: .failure) {
+            _ = try? CallTests.drop { $0.truncate(to: Arena.reserved) }
+        }
+    }
+
+    private static func drop(_ change: @escaping @Sendable (Arena) -> Void) throws {
+        let call = Call(out: Arena())
+        _ = try ArenaString("kept", in: call.out)
+        _ = try call.run(catalog { _, _, call in
+            change(call.out)
+            return 0
+        }, 0, [])
+    }
+
+    /// An implementation may call a client with the call that it is in.
+    @Test func implementationCallsWithItsCall() throws {
+        let seller = Catalog.CatalogImplementation(Seller())
+        let inner = try Catalog.CatalogClient(seller)
+        let outer = try Catalog.CatalogClient(Self.catalog { member, arguments, call in
+            _ = try inner.count(format: .paper, shelf: .new, inStock: true, call)
+            #expect(throws: Seller.NoSuchBook.self) { try inner.find(title: "Emma and Persuasion", call) }
+            return try seller.call(member, arguments, call)
+        })
+        let call = Call(out: Arena())
+        for _ in 0..<2 {
+            #expect(try outer.find(title: "Dune", call).title == "Dune")
+        }
+    }
+
+    /// A template reads a result where the host code put it.
+    @Test func resultsAfterOtherValues() throws {
+        let declarations = #""h":{"$type":"interface","s":"string","f":{"$type":"func","result":"string"}}"#
+        let page = try page("{{ h.s }} {{ h.f() }}", declarations) { _, _, call in
+            _ = try ArenaString("before", in: call.out)
+            let result = try ArenaList<ArenaString>(count: 1, in: call.out)
+            result[0] = try ArenaString("Dune", in: call.out)
+            return UInt64(result._first.offset)
+        }
+        #expect(try render(page) == "Dune Dune")
     }
 
     /// Adds all the numbers it is given. It calls `next` first, if it is set, with the same arguments.
@@ -142,8 +221,7 @@ struct CallTests {
             """
         let page = try page("{{ h.f(h.p) }}", declarations) { _, arguments, call in
             guard case .value(let p) = arguments.first else {
-                _ = try call._allocate(UInt8.self)
-                return 0
+                return UInt64(try call._allocate(UInt8.self).offset)
             }
             p.store(1 as UInt8, at: 0)
             return 0
@@ -322,8 +400,7 @@ struct CallTests {
                 return [Answers(interface: h) { member, arguments, call in
                     if let json = values[h.members[Int(member)].name] {
                         let type = linked.type(named: h.members[Int(member)].name)!
-                        _ = try Value(json: json.utf8.span, as: type, in: call.out)
-                        return 0
+                        return UInt64(try Value(json: json.utf8.span, as: type, in: call.out).view.offset)
                     }
                     try h.check(arguments, of: member, work: Arena())
                     let points: ArenaList<UInt8> = arguments[0]._value()
@@ -334,7 +411,7 @@ struct CallTests {
                     result[0] = try ArenaString(
                         "\(points.count) \(points.last!) \(entry.key) \(entry.value) \(next.value) \(Array(blobs[0]))",
                         in: call.out)
-                    return 0
+                    return UInt64(result._first.offset)
                 }]
             }
             #expect(try render(page) == want)
@@ -365,7 +442,8 @@ struct CallTests {
             ("{{ h.s() }}", "2:4: call_failed: h.s: its result is not valid: out_of_bounds at offset 8"),
             ("{{ h.f().on ? 1 : 2 }}", "2:4: call_failed: h.f: its result is not valid: bad_flags at offset 8"),
         ] {
-            let page = try page(body, declarations) { _, _, _ in 2 }
+            // The arena holds nothing at the offset of the string.
+            let page = try page(body, declarations) { member, _, _ in member == 1 ? 8 : 2 }
             let error = #expect(throws: CallError.self) { try render(page) }
             guard case .render(let failure) = error else {
                 Issue.record("\(String(describing: error))")

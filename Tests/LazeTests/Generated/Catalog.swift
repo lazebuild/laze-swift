@@ -128,7 +128,7 @@ internal enum Catalog {
             case 0:
                 let result = try call._allocate(Book.self)
                 try _host.find(title: arguments[0]._text, out: Book(result))
-                return 0
+                return Swift.UInt64(result.offset)
             case 1:
                 return try _host.count(format: arguments[0]._scalar(), shelf: arguments[1]._scalar(), inStock: arguments[2]._scalar())._bits
             case 2:
@@ -136,22 +136,22 @@ internal enum Catalog {
             case 3:
                 let result = try call._allocate(Laze.Html.Html.self)
                 result.write(try _host.blurb(book: arguments[0]._value(), out: Laze.Html.Html(trusting: arguments[1]._text), in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             case 4:
                 let result = try call._allocate(Laze.ArenaList<Swift.UInt8>.self)
                 result.write(try _host.cover(data: arguments[0]._bytes, in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             case 5:
                 let result = try call._allocate(Laze.ArenaString.self)
                 result.write(try _host.title(book: arguments[0]._value(), in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             case 6:
                 try _host.restock()
                 return 0
             case 7:
                 let result = try call._allocate(Laze.ArenaString.self)
                 result.write(try _host.name(in: call.out), at: 0)
-                return 0
+                return Swift.UInt64(result.offset)
             default: preconditionFailure("laze: no such member")
             }
         }
@@ -159,8 +159,8 @@ internal enum Catalog {
 
     /// Calls an implementation of the interface `catalog`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct CatalogClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -175,17 +175,15 @@ internal enum Catalog {
         ///
         /// The book with the title `title`.
         internal func find(title: Swift.String, _ call: Laze.Call) throws -> Book {
-            call.clear()
             try call._append(title)
-            _ = try call._run(_bound, 0)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 0)
+            return call._result(bits).read(0)
         }
 
         /// Calls the func `count`.
         ///
         /// How many books of a format are on the shelves.
         internal func count(format: Format, shelf: Shelf, inStock: Swift.Bool, _ call: Laze.Call) throws -> Swift.UInt32 {
-            call.clear()
             call._append(.scalar(format._bits))
             call._append(.scalar(shelf._bits))
             call._append(.scalar(inStock._bits))
@@ -195,7 +193,6 @@ internal enum Catalog {
 
         /// Calls the func `price`.
         internal func price(book: Book, _ call: Laze.Call) throws -> Swift.UInt64 {
-            call.clear()
             call._append(.value(book._view))
             let bits = try call._run(_bound, 2)
             return Swift.UInt64(_bits: bits)
@@ -203,40 +200,35 @@ internal enum Catalog {
 
         /// Calls the func `blurb`.
         internal func blurb(book: Book, out out_: Laze.Html.Html, _ call: Laze.Call) throws -> Laze.Html.Html {
-            call.clear()
             call._append(.value(book._view))
             call._append(.text(out_.text))
-            _ = try call._run(_bound, 3)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 3)
+            return call._result(bits).read(0)
         }
 
         /// Calls the func `cover`.
         internal func cover(data: Laze.ArenaList<Swift.UInt8>, _ call: Laze.Call) throws -> Laze.ArenaList<Swift.UInt8> {
-            call.clear()
             call._append(.bytes(data))
-            _ = try call._run(_bound, 4)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 4)
+            return call._result(bits).read(0)
         }
 
         /// Calls the func `title`.
         internal func title(book: Book, _ call: Laze.Call) throws -> Laze.ArenaString {
-            call.clear()
             call._append(.value(book._view))
-            _ = try call._run(_bound, 5)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 5)
+            return call._result(bits).read(0)
         }
 
         /// Calls the func `restock`.
         internal func restock(_ call: Laze.Call) throws {
-            call.clear()
             _ = try call._run(_bound, 6)
         }
 
         /// Reads the value `name`.
         internal func name(_ call: Laze.Call) throws -> Laze.ArenaString {
-            call.clear()
-            _ = try call._run(_bound, 7)
-            return call._result.read(0)
+            let bits = try call._run(_bound, 7)
+            return call._result(bits).read(0)
         }
     }
 }

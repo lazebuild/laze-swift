@@ -30,7 +30,12 @@ address and the length of the bytes, and reads them again after each change that
 offset, so it stays valid when the arena grows.
 
 Every access checks its bounds, and traps outside them. While C reads an arena, a change of it traps too, and so does a
-write to an argument that C lends to host code. While C writes an arena, it has no bytes to read.
+write to an argument that C lends to host code. While C writes an arena, it has no bytes to read. So an operation whose
+work arena is also its input traps. A copy of a value into its own arena goes through another arena.
+
+`Call.run` makes every call of an implementation, also those that C makes. The implementation adds a result in memory to
+`out` and returns its offset, in the 64 bits that a scalar takes. It traps if it clears `out`, or truncates it below its
+count at the start of the call. If the call throws, `run` truncates `out` to that count.
 
 C takes a list, a map or a box as the place of its pointer. A handle keeps the place it was read at, so a call passes it
 from there and copies nothing. One that was allocated has no such place, so the call allocates it for as long as it runs.

@@ -161,6 +161,16 @@ struct ArenaTests {
         #expect(!(text < copies[0]) && text == "Dune" && text != "Dunes")
     }
 
+    @Test func truncatesToItsCount() throws {
+        for arena in [Arena(), Arena([])] {
+            let count = arena.count
+            arena.truncate(to: count)
+            _ = try ArenaString("Dune", in: arena)
+            arena.truncate(to: count)
+            #expect(arena.count == Arena.reserved)
+        }
+    }
+
     @Test func handleOfAnotherArenaTraps() async {
         await #expect(processExitsWith: .failure) {
             let r = try Case.R(in: Arena())

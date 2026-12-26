@@ -55,7 +55,7 @@
                 {% else %}
                 result.write({{ f }}, at: 0)
                 {% end %}
-                return 0
+                return Swift.UInt64(result.offset)
             {% end %}
         {% end %}
             default: preconditionFailure("laze: no such member")
@@ -65,8 +65,8 @@
 
     /// Calls an implementation of the interface `{{ g.path }}`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     {{ a }} struct {{ tname(g.path + "Client") }}: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -84,7 +84,6 @@
             pname(p.name) + ": " + giventype(int(p.type))) + ["_ call: Laze.Call"]).join(", ") }}) throws{{ m.type.hasValue()
                 ? " -> " + rtype(m)
                 : "" }} {
-            call.clear()
             {% for p in m.params %}
             {{ argument(int(p.type), pbody(p.name)) }}
             {% end %}
@@ -92,8 +91,8 @@
             {% if !m.type.hasValue() %}
             _ = {{ c }}
             {% elif inmemory(m) != "" %}
-            _ = {{ c }}
-            return call._result.read(0)
+            let bits = {{ c }}
+            return call._result(bits).read(0)
             {% else %}
             let bits = {{ c }}
                 {% if endkind(int(m.type.value())) in ["bool", "char", "enum"] %}

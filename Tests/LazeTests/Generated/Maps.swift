@@ -154,8 +154,8 @@ internal enum Maps {
 
     /// Calls an implementation of the interface `desk`.
     ///
-    /// Tasks may share a client, each with a `Laze.Call` of its own. A result in memory is in the arena
-    /// `out` of the call, and is valid until the next call with it.
+    /// Tasks may share a client, each with a `Laze.Call` of its own. A method adds a result in memory to
+    /// `out` of the call, which the caller clears before each call.
     internal struct DeskClient: Swift.Sendable {
         private let _bound: Laze.Bound
 
@@ -168,7 +168,6 @@ internal enum Maps {
 
         /// Calls the func `sum`.
         internal func sum(numbers: Numbers, ages: Ages, next: Next, _ call: Laze.Call) throws -> Swift.UInt32 {
-            call.clear()
             try call._append(list: numbers)
             try call._append(list: ages)
             try call._append(box: next)
