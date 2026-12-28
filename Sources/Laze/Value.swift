@@ -114,7 +114,7 @@ extension Value {
     ///
     /// The value is valid, so it needs no validation.
     public init(json text: Span<UInt8>, as type: LinkedType, in arena: Arena) throws(CodecError) {
-        unsafe try self.init(text, as: type, in: arena, laze_decode)
+        try self.init(text, as: type, in: arena, isCBOR: false)
     }
 
     /// Decodes the JSON text that `source` gives up to its end, as ``init(json:as:in:)`` decodes the same
@@ -125,7 +125,7 @@ extension Value {
     /// the maxes of `arena` and `work` bound the memory of the call, whatever `source` gives. A window that `work`
     /// has no room for fails with `too_large`.
     public init(json source: Source, as type: LinkedType, in arena: Arena, work: Arena) throws {
-        unsafe try self.init(source, as: type, in: arena, work: work, laze_decode_from)
+        try self.init(source, as: type, in: arena, work: work, isCBOR: false)
     }
 
     /// The value as compact JSON text, made with `work`, another arena, as its working memory. Bytes that are
@@ -173,7 +173,7 @@ extension Value {
     ///
     /// The value is valid, so it needs no validation.
     public init(cbor message: Span<UInt8>, as type: LinkedType, in arena: Arena) throws(CodecError) {
-        unsafe try self.init(message, as: type, in: arena, laze_cbor_decode)
+        try self.init(message, as: type, in: arena, isCBOR: true)
     }
 
     /// Decodes the CBOR message that `source` gives up to its end, as ``init(cbor:as:in:)`` decodes the same
@@ -184,7 +184,7 @@ extension Value {
     /// maxes of `arena` and `work` bound the memory of the call, whatever `source` gives. A window that `work` has
     /// no room for fails with `too_large`.
     public init(cbor source: Source, as type: LinkedType, in arena: Arena, work: Arena) throws {
-        unsafe try self.init(source, as: type, in: arena, work: work, laze_cbor_decode_from)
+        try self.init(source, as: type, in: arena, work: work, isCBOR: true)
     }
 
     /// The value as a CBOR message, made with `work`, another arena, as its working memory. Bytes that are no
@@ -208,14 +208,9 @@ extension Value {
 }
 
 extension Value {
-    /// Decodes `input` with `decode`, a func of C.
-    private init(
-        _ input: Span<UInt8>, as type: LinkedType, in arena: Arena,
-        _ decode: (
-            OpaquePointer?, laze_type_ref, laze_bytes, OpaquePointer?, UnsafeMutablePointer<UInt32>?,
-            UnsafeMutablePointer<laze_error>?
-        ) -> Bool
-    ) throws(CodecError) {
+    /// Decodes `input`, which is CBOR or JSON.
+    private init(_ input: Span<UInt8>, as type: LinkedType, in arena: Arena, isCBOR: Bool) throws(CodecError) {
+        let decode = unsafe isCBOR ? laze_cbor_decode : laze_decode
         var offset: UInt32 = 0
         var error = unsafe laze_error()
         let ok = input.withUnsafeBufferPointer { input in
@@ -228,14 +223,9 @@ extension Value {
         self.init(type: type, view: RawView(arena: arena, offset: offset))
     }
 
-    /// Decodes what `source` gives with `decode`, a func of C.
-    private init(
-        _ source: Source, as type: LinkedType, in arena: Arena, work: Arena,
-        _ decode: (
-            OpaquePointer?, laze_type_ref, laze_read?, UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?,
-            UnsafeMutablePointer<UInt32>?, UnsafeMutablePointer<laze_error>?
-        ) -> Bool
-    ) throws {
+    /// Decodes what `source` gives, which is CBOR or JSON.
+    private init(_ source: Source, as type: LinkedType, in arena: Arena, work: Arena, isCBOR: Bool) throws {
+        let decode = unsafe isCBOR ? laze_cbor_decode_from : laze_decode_from
         var offset: UInt32 = 0
         var error = unsafe laze_error()
         try withoutActuallyEscaping(source) { source in

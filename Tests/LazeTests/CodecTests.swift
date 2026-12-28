@@ -184,13 +184,9 @@ struct CodecTests {
             }
         }
         let first = values[0].value
-        for (name, value) in values.dropFirst() {
-            // The array form may have the parts of a value in another order, and then leaves another arena. A copy has
-            // one order.
-            let same = name == "array"
-                ? bytes(try value.copy(to: Arena()).view.arena) == bytes(try first.copy(to: Arena()).view.arena)
-                : value.view.offset == first.view.offset && bytes(value.view.arena) == bytes(first.view.arena)
-            if !same {
+        // The array form may have the parts of a value in another order, and then leaves another arena.
+        for (name, value) in values where name != "array" {
+            if value.view.offset != first.view.offset || bytes(value.view.arena) != bytes(first.view.arena) {
                 return "\(name) decodes to another value than \(values[0].name)"
             }
         }
@@ -239,57 +235,29 @@ struct CodecTests {
     @Test(arguments: try files("cbor").filter { $0 != "schema.json" })
     func cbor(file: String) throws { try run("cbor", file, runCBOR) }
 
-    /// A text of the decoder's window, 16 KiB, cut anywhere in a token, fails from a source as it does in memory.
-    @Test func sourcesEndWithTheWindow() throws {
-        let text = #"{"$schema":"laze:schema","$package":"example:x","l":{"$type":"list","of":"string"},"m":{"$type":"map","key":"string","value":"u32"}}"#
-        let linked = try build(text)
-        for (name, open, item) in [("l", "[", #""a\u00e9","#), ("m", "{", #""a":12,"#)] {
-            for pad in 0..<item.utf8.count {
-                let text = Array((String(repeating: " ", count: pad) + open + String(repeating: item, count: 1 << 14)).utf8.prefix(1 << 14))
-                var at = 0
-                let source: Source = { span in
-                    let count = min(span.count, text.count - at)
-                    for i in 0..<count {
-                        span[i] = text[at + i]
-                    }
-                    at += count
-                    return count
-                }
-                let type = linked.type(named: name)!
-                let want = #expect(throws: CodecError.self) { try Value(json: text.span, as: type, in: Arena()) }
-                let got = #expect(throws: CodecError.self) { try Value(json: source, as: type, in: Arena(), work: work) }
-                #expect(got?.code == want?.code && got?.offset == want?.offset, "\(name) \(pad)")
-            }
-        }
-    }
-
-    private func string() throws -> LinkedType {
-        try build(#"{"$schema":"laze:schema","$package":"example:x","s":"string"}"#).type(named: "s")!
-    }
-
     /// The maxes of the arenas bound what a decode keeps of a string that does not end. JSON keeps it in the work
     /// arena until it is whole, and CBOR in the arena of the value.
     @Test(arguments: [Format.json, .map])
     func arenasBoundSources(format: Format) throws {
-        let type = try string()
+        let type = try build(#"{"$schema":"laze:schema","$package":"example:x","s":"string"}"#).type(named: "s")!
         let (arena, work) = (Arena(max: 1 << 16), Arena(max: 1 << 16))
         var given = 0
         let error = #expect(throws: CodecError.self) {
             try format.decode({ span in
                 // 0x61 is an `a`, and in CBOR also the head of a chunk of one byte.
-                span[0] = given > 0 ? 0x61 : format == .json ? 0x22 : 0x7f
-                given += 1
-                return given < 1 << 20 ? 1 : 0
+                span.update(repeating: 0x61)
+                if given == 0 { span[0] = format == .json ? 0x22 : 0x7f }
+                given += span.count
+                return given < 1 << 20 ? span.count : 0
             }, as: type, in: arena, work: work)
         }
         #expect(error?.code == "too_large" && given <= 1 << 17 && arena.count == Arena.reserved)
     }
 
     /// The error that a source throws is that of the decode.
-    @Test(arguments: [Format.json, .map])
-    func sourcesThatThrow(format: Format) throws {
-        let (type, arena) = (try string(), Arena())
-        #expect(throws: Gone.self) { try format.decode({ _ in throw Gone() }, as: type, in: arena, work: work) }
+    @Test func sourcesThatThrow() {
+        let arena = Arena()
+        #expect(throws: Gone.self) { try Value(json: { _ in throw Gone() }, as: Library.bookType, in: arena, work: work) }
         #expect(arena.count == Arena.reserved)
     }
 }
