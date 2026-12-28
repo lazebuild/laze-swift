@@ -11,8 +11,8 @@
 </div>
 
 Laze keeps the values of a request in an arena, a buffer with a byte limit. A schema gives their types
-and their rules, and generated code reads and writes each field where it is. A value decoded from JSON is
-checked and rendered as HTML as the bytes that it is, without a conversion.
+and their rules, and generated code reads and writes each field where it is. A value decoded from JSON or CBOR
+is checked and rendered as HTML as the bytes that it is, without a conversion.
 
 laze-swift needs Swift 6.4, and macOS 26, iOS 26 or Linux.
 
@@ -130,6 +130,28 @@ for author in book.authors { print(author.familyName) }
 
 [The guide](templates/swift/README.md) has every type of a schema, and how to read and write it.
 
+## CBOR
+
+A `Value` is also read and written as CBOR (RFC 8949), a compact binary format with libraries in most languages.
+A string comes after its length and is copied whole, and a number is binary, so no digits are parsed. This is the
+reply above:
+
+```swift
+let message = try Value(reply).cbor(work: work)  // 21 bytes
+let value = try Value(cbor: message.span, as: Hello.replyType, in: arena)
+print(Hello.Reply(value.view).greeting)  // Hello, Ada
+```
+
+This is the map form. It names each field, so other CBOR libraries can read it. When both sides have the schema,
+leave the names out with the array form, which is the smallest and the fastest:
+
+```swift
+let compact = CBOREncodeOptions(form: .array)
+let message = try Value(reply).cbor(options: compact, work: work)  // 12 bytes
+```
+
+A decoder takes both forms.
+
 ## Interfaces
 
 A schema declares funcs too, in interfaces. For `greeter`, the generated code has the protocol `Greeter`, which
@@ -202,7 +224,7 @@ let value = try Value(json: request, as: shop.type(named: "item")!, in: arena)
 
 The library documents its types where they are declared, so Xcode shows it. [The guide](templates/swift/README.md)
 describes the generated code, and [the specification](https://github.com/lazebuild/laze/tree/main/spec) has
-schemas, layouts, JSON, rules and templates.
+schemas, layouts, JSON, CBOR, rules and templates.
 
 ## Development
 

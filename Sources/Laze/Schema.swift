@@ -16,7 +16,7 @@ public struct SchemaDocument: Sendable {
     /// Reads a document from its JSON text.
     ///
     /// It finds only what decoding does, and ``build(_:with:)`` checks the rest.
-    public init(json: Span<UInt8>) throws(JSONError) {
+    public init(json: Span<UInt8>) throws(CodecError) {
         self.init(try Value(json: json, as: Linked.builtIn[0].type(named: "schema")!, in: Arena()), linked: nil)
     }
 

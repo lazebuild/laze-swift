@@ -87,15 +87,16 @@ public struct ValidationError: Error, Equatable, CustomStringConvertible {
     public var description: String { "\(code) at offset \(offset)" }
 }
 
-// MARK: JSON
+// MARK: JSON and CBOR
 
-/// JSON text that is no value of its type, or a value that JSON can't hold (laze `spec/json.md`).
-public struct JSONError: Error, Equatable {
+/// JSON or CBOR that is no value of its type, or a value that the format can't hold (laze `spec/json.md` and
+/// `spec/cbor.md`, Errors).
+public struct CodecError: Error, Equatable {
     /// The specification's code, such as `wrong_type`.
     public let code: String
-    /// The offset in the text of the value at fault.
+    /// The offset of the fault in the JSON or CBOR, or in the arena of a value that is not valid.
     public let offset: UInt32
-    /// The RFC 6901 pointer of the value at fault. It is empty for text that a ``Source`` gave, which is
+    /// The RFC 6901 pointer of the value at fault. It is empty for input that a ``Source`` gave, which is
     /// not kept.
     public let pointer: String
 
@@ -104,7 +105,7 @@ public struct JSONError: Error, Equatable {
     }
 }
 
-extension JSONError: CustomStringConvertible {
+extension CodecError: CustomStringConvertible {
     public var description: String { "\(code) at \"\(pointer)\" (offset \(offset))" }
 }
 
@@ -112,17 +113,8 @@ extension Value {
     /// Decodes JSON text as a value of `type` in `arena`. A failure leaves `arena` as it was.
     ///
     /// The value is valid, so it needs no validation.
-    public init(json: Span<UInt8>, as type: LinkedType, in arena: Arena) throws(JSONError) {
-        var offset: UInt32 = 0
-        var error = unsafe laze_error()
-        let ok = json.withUnsafeBufferPointer { text in
-            let text = unsafe laze_bytes(ptr: text.baseAddress, len: text.count)
-            return unsafe arena.writing { unsafe laze_decode(type.linked.schemas.raw, type.raw, text, $0, &offset, &error) }
-        }
-        guard ok else {
-            throw JSONError(unsafe Failure(&error))
-        }
-        self.init(type: type, view: RawView(arena: arena, offset: offset))
+    public init(json text: Span<UInt8>, as type: LinkedType, in arena: Arena) throws(CodecError) {
+        try self.init(text, as: type, in: arena, isCBOR: false)
     }
 
     /// Decodes the JSON text that `source` gives up to its end, as ``init(json:as:in:)`` decodes the same
@@ -130,56 +122,159 @@ extension Value {
     ///
     /// It reads the text through a window in `work`, another arena, of 16 KiB at first. The window keeps only what
     /// it reads again: a string or a number, or the object of a tagged variant while it looks for the tag. So
-    /// the maxes of `arena` and `work` bound the call, whatever `source` gives. A window that `work` has no room
-    /// for fails with `too_large`.
-    public init(reading source: Source, as type: LinkedType, in arena: Arena, work: Arena) throws {
+    /// the maxes of `arena` and `work` bound the memory of the call, whatever `source` gives. A window that `work`
+    /// has no room for fails with `too_large`.
+    public init(json source: Source, as type: LinkedType, in arena: Arena, work: Arena) throws {
+        try self.init(source, as: type, in: arena, work: work, isCBOR: false)
+    }
+
+    /// The value as compact JSON text, made with `work`, another arena, as its working memory. Bytes that are
+    /// no value of the type fail with the code of a ``ValidationError``.
+    public func json(work: Arena) throws(CodecError) -> [UInt8] {
+        unsafe try encode(work: work) { unsafe laze_encode(schemas, type.raw, $0, view.offset, $1, $2, $3) }
+    }
+
+    /// Writes the value to `sink` in pieces, as ``json(work:)`` gives it. On a failure, what it wrote is the
+    /// start of the text. An error that `sink` throws is thrown as it is. `sink` can't use `work`, which traps.
+    public func json(to sink: Sink, work: Arena) throws {
+        unsafe try encode(to: sink, work: work) {
+            unsafe laze_encode_to(schemas, type.raw, $0, view.offset, $1, writePort, $2, $3)
+        }
+    }
+}
+
+/// How CBOR holds a value (laze `spec/cbor.md` Forms). A message shows its form, so only an encoder needs one.
+public enum CBORForm: Sendable {
+    /// A record is a map with the name of each field, and a case is its name. Choose it when the reader may
+    /// not have the schema.
+    case map
+    /// A record is an array of its fields in order, and a case is its index. Choose it when both sides have the
+    /// schema. It is smaller than ``map``, and faster to write and to read.
+    case array
+}
+
+/// How an encoder writes CBOR.
+public struct CBOREncodeOptions: Sendable {
+    /// The form of the message.
+    public var form: CBORForm
+
+    public init(form: CBORForm = .map) {
+        self.form = form
+    }
+
+    fileprivate var raw: laze_cbor_encode_options {
+        laze_cbor_encode_options(form: UInt32(form == .map ? LAZE_CBOR_MAP : LAZE_CBOR_ARRAY))
+    }
+}
+
+extension Value {
+    /// Decodes a CBOR message, in either form, as a value of `type` in `arena`. A failure leaves `arena` as it
+    /// was.
+    ///
+    /// The value is valid, so it needs no validation.
+    public init(cbor message: Span<UInt8>, as type: LinkedType, in arena: Arena) throws(CodecError) {
+        try self.init(message, as: type, in: arena, isCBOR: true)
+    }
+
+    /// Decodes the CBOR message that `source` gives up to its end, as ``init(cbor:as:in:)`` decodes the same
+    /// message in memory. An error that `source` throws is thrown as it is.
+    ///
+    /// It reads the message through a window in `work`, another arena, of 16 KiB at first. The window grows only
+    /// for a longer key or text of a `char`, or for the map of a tagged variant while it looks for the tag. So the
+    /// maxes of `arena` and `work` bound the memory of the call, whatever `source` gives. A window that `work` has
+    /// no room for fails with `too_large`.
+    public init(cbor source: Source, as type: LinkedType, in arena: Arena, work: Arena) throws {
+        try self.init(source, as: type, in: arena, work: work, isCBOR: true)
+    }
+
+    /// The value as a CBOR message, made with `work`, another arena, as its working memory. Bytes that are no
+    /// value of the type fail with the code of a ``ValidationError``.
+    public func cbor(options: CBOREncodeOptions = CBOREncodeOptions(), work: Arena) throws(CodecError) -> [UInt8] {
+        var options = options.raw
+        return unsafe try encode(work: work) {
+            unsafe laze_cbor_encode(schemas, type.raw, $0, view.offset, &options, $1, $2, $3)
+        }
+    }
+
+    /// Writes the value to `sink` in pieces, as ``cbor(options:work:)`` gives it. On a failure, what it wrote is
+    /// the start of the message. An error that `sink` throws is thrown as it is. `sink` can't use `work`, which
+    /// traps.
+    public func cbor(to sink: Sink, options: CBOREncodeOptions = CBOREncodeOptions(), work: Arena) throws {
+        var options = options.raw
+        unsafe try encode(to: sink, work: work) {
+            unsafe laze_cbor_encode_to(schemas, type.raw, $0, view.offset, &options, $1, writePort, $2, $3)
+        }
+    }
+}
+
+extension Value {
+    /// Decodes `input`, which is CBOR or JSON.
+    private init(_ input: Span<UInt8>, as type: LinkedType, in arena: Arena, isCBOR: Bool) throws(CodecError) {
+        let decode = unsafe isCBOR ? laze_cbor_decode : laze_decode
+        var offset: UInt32 = 0
+        var error = unsafe laze_error()
+        let ok = input.withUnsafeBufferPointer { input in
+            let input = unsafe laze_bytes(ptr: input.baseAddress, len: input.count)
+            return unsafe arena.writing { unsafe decode(type.linked.schemas.raw, type.raw, input, $0, &offset, &error) }
+        }
+        guard ok else {
+            throw CodecError(unsafe Failure(&error))
+        }
+        self.init(type: type, view: RawView(arena: arena, offset: offset))
+    }
+
+    /// Decodes what `source` gives, which is CBOR or JSON.
+    private init(_ source: Source, as type: LinkedType, in arena: Arena, work: Arena, isCBOR: Bool) throws {
+        let decode = unsafe isCBOR ? laze_cbor_decode_from : laze_decode_from
         var offset: UInt32 = 0
         var error = unsafe laze_error()
         try withoutActuallyEscaping(source) { source in
             let port = Port(.source(source))
             let ok = unsafe arena.writing { arena in
                 unsafe work.writing { work in
-                    unsafe laze_decode_from(
-                        type.linked.schemas.raw, type.raw, readPort, port.context, work, arena, &offset, &error)
+                    unsafe decode(type.linked.schemas.raw, type.raw, readPort, port.context, work, arena, &offset, &error)
                 }
             }
             if !ok {
                 let failure = unsafe Failure(&error)
-                throw port.failure ?? JSONError(failure)
+                throw port.failure ?? CodecError(failure)
             }
         }
         self.init(type: type, view: RawView(arena: arena, offset: offset))
     }
 
-    /// The value as compact JSON text, made with `work`, another arena, as its working memory. Bytes that are
-    /// no value of the type fail with the code of a ``ValidationError``.
-    public func json(work: Arena) throws(JSONError) -> [UInt8] {
-        var text = unsafe laze_bytes()
+    /// The bytes that `encode` makes of the value. It takes the arena's bytes and C's work arena.
+    private func encode(
+        work: Arena,
+        _ encode: (laze_bytes, OpaquePointer, UnsafeMutablePointer<laze_bytes>, UnsafeMutablePointer<laze_error>) -> Bool
+    ) throws(CodecError) -> [UInt8] {
+        var output = unsafe laze_bytes()
         var error = unsafe laze_error()
-        let ok = unsafe view.memory.reading { bytes in
-            unsafe work.writing { work in unsafe laze_encode(schemas, type.raw, bytes, view.offset, work, &text, &error) }
+        let ok = unsafe view.memory.reading { memory in
+            unsafe work.writing { work in unsafe encode(memory, work, &output, &error) }
         }
         guard ok else {
-            throw JSONError(unsafe Failure(&error))
+            throw CodecError(unsafe Failure(&error))
         }
-        defer { unsafe laze_free(text) }
-        return unsafe Array(UnsafeBufferPointer(start: text.ptr, count: text.len))
+        defer { unsafe laze_free(output) }
+        return unsafe Array(UnsafeBufferPointer(start: output.ptr, count: output.len))
     }
 
-    /// Writes the value to `sink` in pieces, as ``json(work:)`` gives it. On a failure, what it wrote is the
-    /// start of the text. An error that `sink` throws is thrown as it is. `sink` can't use `work`, which traps.
-    public func json(to sink: Sink, work: Arena) throws {
+    /// Writes the value to `sink` with `encode`. It takes the arena's bytes, C's work arena and the context of
+    /// ``writePort``.
+    private func encode(
+        to sink: Sink, work: Arena,
+        _ encode: (laze_bytes, OpaquePointer, UnsafeMutableRawPointer, UnsafeMutablePointer<laze_error>) -> Bool
+    ) throws {
         try withoutActuallyEscaping(sink) { sink in
             var error = unsafe laze_error()
             let port = Port(.sink(sink))
-            let ok = unsafe view.memory.reading { bytes in
-                unsafe work.writing { work in
-                    unsafe laze_encode_to(schemas, type.raw, bytes, view.offset, work, writePort, port.context, &error)
-                }
+            let ok = unsafe view.memory.reading { memory in
+                unsafe work.writing { work in unsafe encode(memory, work, port.context, &error) }
             }
             if !ok {
                 let failure = unsafe Failure(&error)
-                throw port.failure ?? JSONError(failure)
+                throw port.failure ?? CodecError(failure)
             }
         }
     }
