@@ -50,7 +50,7 @@ struct SuiteTests {
                     }
                 } catch let error as BuildError {
                     got = "\(error.code) \(error.package)#\(error.pointer)"
-                } catch let error as JSONError {
+                } catch let error as CodecError {
                     got = "\(error.code) \(c["package"]?.string ?? "example:case")#\(error.pointer)"
                 }
                 if let error = c["error"] {

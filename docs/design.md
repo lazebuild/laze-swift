@@ -60,14 +60,20 @@ Release build on an Apple M-series Mac.
 | Append 1000 `u32` to a list builder and finish it | 14 µs |
 | Compare a 35-byte string with a `String` | 40 ns |
 | Build a book: a path, 3 scalars and 2 authors | 0.33 µs |
-| Validate a book of 234 bytes of JSON | 0.16 µs |
-| Copy it | 0.19 µs |
-| Decode it from JSON | 0.69 µs |
-| Encode it to JSON | 0.78 µs |
+| Validate a book of 234 bytes of JSON | 0.14 µs |
+| Copy it | 0.17 µs |
+| Decode it from JSON | 0.57 µs |
+| Encode it to JSON | 0.63 µs |
+| Decode it from CBOR in the map form, 190 bytes | 0.30 µs |
+| Encode it to that | 0.56 µs |
+| Decode it from CBOR in the array form, 107 bytes | 0.25 µs |
+| Encode it to that | 0.43 µs |
 | Check its rules | 0.33 µs |
 | Render its page, 76 steps | 1.4 µs |
 
-A warm decode, validation, copy, check or render allocates nothing. `json(work:)` allocates its text.
+A warm decode, validation, copy or render allocates nothing. `json(work:)` and `cbor(_:work:)` allocate what they
+return, a decode from a source and an encode to a sink allocate two small objects, and a check allocates one. An
+encode validates the value first.
 
 ## Packaging
 

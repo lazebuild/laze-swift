@@ -20,7 +20,7 @@ struct BookstoreTests {
         #expect(throws: Refusal.rule("price must not be negative", path: "/price")) {
             try revise(json: bad.utf8.span, rules: rules, arena: arena, work: work)
         }
-        #expect(throws: JSONError.self) { try revise(json: "{".utf8.span, rules: rules, arena: arena, work: work) }
+        #expect(throws: CodecError.self) { try revise(json: "{".utf8.span, rules: rules, arena: arena, work: work) }
     }
 
     @Test func tasksShareRules() async throws {

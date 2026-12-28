@@ -51,7 +51,9 @@ public final class Arena {
 
     /// Makes an empty arena that holds at most `max` bytes.
     ///
-    /// The limit bounds what an untrusted sender can make a decode allocate.
+    /// The limit bounds what an untrusted sender can make a decode allocate. It does not bound the time, because a
+    /// message can repeat a member. The time grows at most with the length of the message times the number of fields
+    /// of the widest record.
     ///
     /// - Precondition: `max` is at least ``reserved``.
     public convenience init(max: UInt32 = .max) {

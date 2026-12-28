@@ -135,7 +135,7 @@ private struct Loaded {
                 if limits?["steps"] == nil || limits?["bytes"] == nil {
                     size += 8 + (params[i].type.passing == .scalar ? 0 : try value.validate(work: Arena()))
                 }
-            } catch let error as JSONError {
+            } catch let error as CodecError {
                 return Rendered(error: "argument \(i + 1): \(error.code) at \"\(error.pointer)\"")
             }
         }
@@ -218,7 +218,7 @@ private struct Host: Implementation {
         do {
             let value = try answer.value(of: m.type!, in: call.out)
             return m.type!.passing == .scalar ? value.bits : UInt64(value.view.offset)
-        } catch let error as JSONError {
+        } catch let error as CodecError {
             throw CallError.failed("\(error.code) at \"\(error.pointer)\"")
         }
     }

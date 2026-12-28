@@ -62,11 +62,19 @@ book.author[0].familyName = try ArenaString("Pratchett", in: arena)
 `ArenaList.Builder` and `ArenaMap.Builder` build a list of unknown length and a map.
 `Value(book).validate(work:)` checks the bytes of a value against its type, and `copy(to:)` copies one.
 
-## JSON and rules
+## JSON, CBOR and rules
 
-`Value(json:as:in:)` decodes text in memory, and `Value(reading:as:in:work:)` a source of bytes. `json(work:)`
-encodes to memory, and `json(to:work:)` to a sink. An error that the closure of a check throws ends the check, so
-throw one to stop at the first violation.
+| | JSON | CBOR |
+| --- | --- | --- |
+| Decode bytes in memory | `Value(json:as:in:)` | `Value(cbor:as:in:)` |
+| Decode what a source gives | `Value(json:as:in:work:)` | `Value(cbor:as:in:work:)` |
+| Encode to memory | `value.json(work:)` | `value.cbor(.map, work:)` or `value.cbor(.array, work:)` |
+| Encode to a sink | `value.json(to:work:)` | `value.cbor(.map, to:work:)` or `value.cbor(.array, to:work:)` |
+
+The map form of CBOR names each field, for a reader that may not have the schema. The array form is smaller and
+faster, for a reader that has it. A decoder takes both. Each of these throws a `CodecError`.
+
+An error that the closure of a check throws ends the check, so throw one to stop at the first violation.
 
 ## The package
 
