@@ -71,7 +71,7 @@ Release build on an Apple M-series Mac.
 | Check its rules | 0.33 µs |
 | Render its page, 76 steps | 1.4 µs |
 
-A warm decode, validation, copy or render allocates nothing. `json(work:)` and `cbor(_:work:)` allocate what they
+A warm decode, validation, copy or render allocates nothing. `json(work:)` and `cbor(options:work:)` allocate what they
 return, a decode from a source and an encode to a sink allocate two small objects, and a check allocates one. An
 encode validates the value first.
 

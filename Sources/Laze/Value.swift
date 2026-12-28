@@ -151,8 +151,20 @@ public enum CBORForm: Sendable {
     /// A record is an array of its fields in order, and a case is its index. Choose it when both sides have the
     /// schema. It is smaller than ``map``, and faster to write and to read.
     case array
+}
 
-    fileprivate var raw: UInt32 { UInt32(self == .map ? LAZE_CBOR_MAP : LAZE_CBOR_ARRAY) }
+/// How an encoder writes CBOR.
+public struct CBOREncodeOptions: Sendable {
+    /// The form of the message.
+    public var form: CBORForm
+
+    public init(form: CBORForm = .map) {
+        self.form = form
+    }
+
+    fileprivate var raw: laze_cbor_encode_options {
+        laze_cbor_encode_options(form: UInt32(form == .map ? LAZE_CBOR_MAP : LAZE_CBOR_ARRAY))
+    }
 }
 
 extension Value {
@@ -175,18 +187,22 @@ extension Value {
         unsafe try self.init(source, as: type, in: arena, work: work, laze_cbor_decode_from)
     }
 
-    /// The value as a CBOR message in `form`, made with `work`, another arena, as its working memory. Bytes that
-    /// are no value of the type fail with the code of a ``ValidationError``.
-    public func cbor(_ form: CBORForm, work: Arena) throws(CodecError) -> [UInt8] {
-        unsafe try encode(work: work) { unsafe laze_cbor_encode(schemas, type.raw, $0, view.offset, form.raw, $1, $2, $3) }
+    /// The value as a CBOR message, made with `work`, another arena, as its working memory. Bytes that are no
+    /// value of the type fail with the code of a ``ValidationError``.
+    public func cbor(options: CBOREncodeOptions = CBOREncodeOptions(), work: Arena) throws(CodecError) -> [UInt8] {
+        var options = options.raw
+        return unsafe try encode(work: work) {
+            unsafe laze_cbor_encode(schemas, type.raw, $0, view.offset, &options, $1, $2, $3)
+        }
     }
 
-    /// Writes the value to `sink` in pieces, as ``cbor(_:work:)`` gives it. On a failure, what it wrote is the
-    /// start of the message. An error that `sink` throws is thrown as it is. `sink` can't use `work`, which
+    /// Writes the value to `sink` in pieces, as ``cbor(options:work:)`` gives it. On a failure, what it wrote is
+    /// the start of the message. An error that `sink` throws is thrown as it is. `sink` can't use `work`, which
     /// traps.
-    public func cbor(_ form: CBORForm, to sink: Sink, work: Arena) throws {
+    public func cbor(to sink: Sink, options: CBOREncodeOptions = CBOREncodeOptions(), work: Arena) throws {
+        var options = options.raw
         unsafe try encode(to: sink, work: work) {
-            unsafe laze_cbor_encode_to(schemas, type.raw, $0, view.offset, form.raw, $1, writePort, $2, $3)
+            unsafe laze_cbor_encode_to(schemas, type.raw, $0, view.offset, &options, $1, writePort, $2, $3)
         }
     }
 }

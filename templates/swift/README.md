@@ -68,11 +68,12 @@ book.author[0].familyName = try ArenaString("Pratchett", in: arena)
 | --- | --- | --- |
 | Decode bytes in memory | `Value(json:as:in:)` | `Value(cbor:as:in:)` |
 | Decode what a source gives | `Value(json:as:in:work:)` | `Value(cbor:as:in:work:)` |
-| Encode to memory | `value.json(work:)` | `value.cbor(.map, work:)` or `value.cbor(.array, work:)` |
-| Encode to a sink | `value.json(to:work:)` | `value.cbor(.map, to:work:)` or `value.cbor(.array, to:work:)` |
+| Encode to memory | `value.json(work:)` | `value.cbor(options:work:)` |
+| Encode to a sink | `value.json(to:work:)` | `value.cbor(to:options:work:)` |
 
-The map form of CBOR names each field, for a reader that may not have the schema. The array form is smaller and
-faster, for a reader that has it. A decoder takes both. Each of these throws a `CodecError`.
+CBOR is written in the map form, which names each field, for a reader that may not have the schema. With
+`CBOREncodeOptions(form: .array)` it is in the array form, which is smaller and faster, for a reader that has the
+schema. A decoder takes both. Each of these throws a `CodecError`.
 
 An error that the closure of a check throws ends the check, so throw one to stop at the first violation.
 

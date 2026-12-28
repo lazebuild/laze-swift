@@ -137,17 +137,20 @@ A string comes after its length and is copied whole, and a number is binary, so 
 reply above:
 
 ```swift
-let message = try Value(reply).cbor(.array, work: work)  // 12 bytes
+let message = try Value(reply).cbor(work: work)  // 21 bytes
 let value = try Value(cbor: message.span, as: Hello.replyType, in: arena)
 print(Hello.Reply(value.view).greeting)  // Hello, Ada
 ```
 
-You choose the form of each message, and a decoder takes both:
+This is the map form. It names each field, so other CBOR libraries can read it. When both sides have the schema,
+leave the names out with the array form, which is the smallest and the fastest:
 
-- `.map` names each field, for a reader that may not have the schema. Other CBOR libraries can read it.
-- `.array` leaves the names out, for two sides that have the schema. It is the smallest and the fastest.
+```swift
+let compact = CBOREncodeOptions(form: .array)
+let message = try Value(reply).cbor(options: compact, work: work)  // 12 bytes
+```
 
-The map form of the reply is 21 bytes.
+A decoder takes both forms.
 
 ## Interfaces
 

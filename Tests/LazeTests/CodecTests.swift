@@ -27,16 +27,16 @@ enum Format: String, CaseIterable {
     func encode(_ value: Value, work: Arena) throws(CodecError) -> [UInt8] {
         switch self {
         case .json: try value.json(work: work)
-        case .map: try value.cbor(.map, work: work)
-        case .array: try value.cbor(.array, work: work)
+        case .map: try value.cbor(work: work)
+        case .array: try value.cbor(options: CBOREncodeOptions(form: .array), work: work)
         }
     }
 
     func encode(_ value: Value, to sink: Sink, work: Arena) throws {
         switch self {
         case .json: try value.json(to: sink, work: work)
-        case .map: try value.cbor(.map, to: sink, work: work)
-        case .array: try value.cbor(.array, to: sink, work: work)
+        case .map: try value.cbor(to: sink, work: work)
+        case .array: try value.cbor(to: sink, options: CBOREncodeOptions(form: .array), work: work)
         }
     }
 }

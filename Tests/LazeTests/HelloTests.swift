@@ -19,9 +19,9 @@ struct HelloTests {
         let (arena, work) = (Arena(), Arena())
         let reply = try Hello.Reply(in: arena)
         reply.greeting = try ArenaString("Hello, Ada", in: arena)
-        let message = try Value(reply).cbor(.array, work: work)
+        let message = try Value(reply).cbor(options: CBOREncodeOptions(form: .array), work: work)
         let value = try Value(cbor: message.span, as: Hello.replyType, in: arena)
         #expect(Hello.Reply(value.view).greeting == "Hello, Ada")
-        #expect(try message.count == 12 && Value(reply).cbor(.map, work: work).count == 21)
+        #expect(try message.count == 12 && Value(reply).cbor(work: work).count == 21)
     }
 }
